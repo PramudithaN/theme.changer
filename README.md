@@ -59,8 +59,9 @@ import { createInkTransition } from '@pramuditha/theme.changer';
 const ink = createInkTransition({
   toggleButton: document.querySelector('#theme-toggle'),
   preset: 'ember', // 'ink' | 'watercolor' | 'smoke' | 'ember' | 'ripple'
-  captureMode: 'viewport', // 'viewport' (fast, default) | 'full'
+  captureMode: 'full', // 'full' (default, scroll-friendly) | 'viewport' (fast, padded)
   captureOnToggle: true, // snapshots on demand at toggle click (default: true)
+  scrollBehavior: 'follow', // 'follow' (default) | 'lock' | 'finish'
   onToggle: (theme) => console.log('Theme changed to:', theme),
 });
 
@@ -84,7 +85,7 @@ export function useThemeTransition() {
     inkRef.current = createInkTransition({
       toggleButton: document.querySelector('#theme-toggle') as HTMLButtonElement,
       preset: 'ink',
-      captureMode: 'viewport',
+      captureMode: 'full',
       captureOnToggle: true,
       onToggle: (nextTheme) => setTheme(nextTheme),
     });
@@ -149,7 +150,8 @@ npm run build
 | `softness` | `number` | `1.4` | Frontier half-width in CSS pixels. |
 | `drift` | `number` | `1.0` | Speed at which noise contours evolve over time. |
 | `timeScale` | `number` | `1.0` | Playback speed multiplier (`0.25` for slow-motion). |
-| `captureMode` | `string` | `'viewport'` | `'viewport'` (fast, low memory) or `'full'` (full-page snapshot). |
+| `captureMode` | `string` | `'full'` | `'full'` (full-document snapshot, auto-scaled to GPU limits so scrolling works anywhere) or `'viewport'` (fast, 160px padded viewport). |
+| `scrollBehavior` | `string` | `'follow'` | Scroll handling during active transitions: `'follow'` (tracks scrolling within the captured area and smoothly fades out if scrolled past it), `'lock'` (prevents scrolling with scrollbar-gutter compensation), or `'finish'` (smoothly fades out on scroll). |
 
 ---
 

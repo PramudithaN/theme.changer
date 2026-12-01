@@ -10,6 +10,8 @@ interface InkInternals {
   tween: gsap.core.Tween | null;
   state: { progress: number; time: number };
   renderer: { gl: WebGL2RenderingContext; canvas: HTMLCanvasElement };
+  lastScrollDelta: { dx: number; dy: number } | null;
+  onCaptureDelta?: (dx: number, dy: number) => void;
   draw(): void;
   cancel(): void;
 }
@@ -17,6 +19,10 @@ interface InkInternals {
 export function installProbe(ink: InkTransition): void {
   const t = ink as unknown as InkInternals;
   const ease = gsap.parseEase('power3.out');
+
+  t.onCaptureDelta = (dx: number, dy: number) => {
+    console.debug(`[ink] capture-to-display scroll delta: dx=${dx.toFixed(1)}px, dy=${dy.toFixed(1)}px`);
+  };
 
   const start = (x: number, y: number): void => {
     if (t.frame) t.cancel();
@@ -97,5 +103,7 @@ export function installProbe(ink: InkTransition): void {
     return `${((performance.now() - t0) / frames).toFixed(2)}ms/frame @ ${t.renderer.canvas.width}×${t.renderer.canvas.height}`;
   };
 
-  Object.assign(window, { __probe: { start, at, show, hide, pixels, curve, bench, cancel: () => t.cancel() } });
+  Object.assign(window, {
+    __probe: { start, at, show, hide, pixels, curve, bench, scrollDelta: () => t.lastScrollDelta, cancel: () => t.cancel() },
+  });
 }

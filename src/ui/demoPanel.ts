@@ -1,5 +1,5 @@
 import { applyPreset, inkParams, PRESET_CONFIGS, type CaptureMode, type InkParams, type PresetName } from '../gl/params';
-import type { InkTransition } from './inkTransition';
+import type { InkTransition, ScrollBehavior } from './inkTransition';
 import './demoPanel.css';
 
 type SliderKey = 'duration' | 'tendril' | 'noiseScale' | 'softness' | 'drift';
@@ -23,7 +23,7 @@ const SLIDERS: SliderDef[] = [
 
 const PRESET_KEYS: PresetName[] = ['ink', 'watercolor', 'smoke', 'ember', 'ripple'];
 
-const STORAGE_KEY = 'ink-bleed:params:v3';
+const STORAGE_KEY = 'ink-bleed:params:v4';
 const SLOW_MO = 0.25;
 
 export interface PanelOptions {
@@ -109,11 +109,23 @@ export class DemoPanel {
         </div>
       </div>
 
+      <div class="demo-panel__subbar">
+        <span class="demo-panel__slider-name">On scroll</span>
+        <div class="demo-panel__pill-switch" role="group" aria-label="Scroll behavior during transition">
+          <button type="button" class="demo-panel__pill-btn" data-scroll="follow">Follow</button>
+          <button type="button" class="demo-panel__pill-btn" data-scroll="lock">Lock</button>
+          <button type="button" class="demo-panel__pill-btn" data-scroll="finish">Finish</button>
+        </div>
+      </div>
+
       <div class="demo-panel__sliders"></div>
 
       <div class="demo-panel__actions">
         <button type="button" class="demo-panel__btn-replay" data-replay disabled>
           Replay <kbd>R</kbd>
+        </button>
+        <button type="button" class="demo-panel__btn-reset" data-scroll-test title="Toggle theme and auto-scroll to test scroll handling">
+          Scroll Test
         </button>
         <button type="button" class="demo-panel__btn-reset" data-reset>Reset</button>
       </div>
@@ -137,7 +149,7 @@ export class DemoPanel {
     }
 
     // Capture Mode Switch
-    const modeBtns = el.querySelectorAll<HTMLButtonElement>('.demo-panel__pill-btn');
+    const modeBtns = el.querySelectorAll<HTMLButtonElement>('[data-mode]');
     modeBtns.forEach((btn) => {
       if (btn.dataset.mode === inkParams.captureMode) btn.classList.add('is-active');
       btn.addEventListener('click', () => {
@@ -148,6 +160,18 @@ export class DemoPanel {
         modeBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.mode === mode));
         this.updatePerfTag();
         this.save();
+      });
+    });
+
+    // Scroll Behavior Switch
+    const scrollBtns = el.querySelectorAll<HTMLButtonElement>('[data-scroll]');
+    scrollBtns.forEach((btn) => {
+      if (btn.dataset.scroll === this.ink.scrollBehavior) btn.classList.add('is-active');
+      btn.addEventListener('click', () => {
+        const behavior = btn.dataset.scroll as ScrollBehavior;
+        if (!behavior) return;
+        this.ink.setScrollBehavior(behavior);
+        scrollBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.scroll === behavior));
       });
     });
 
@@ -182,6 +206,7 @@ export class DemoPanel {
     this.replayButton = replay;
     replay.addEventListener('click', () => this.replay());
 
+    el.querySelector('[data-scroll-test]')?.addEventListener('click', () => this.runScrollTest());
     el.querySelector('[data-reset]')?.addEventListener('click', () => this.reset());
 
     const perf = el.querySelector<HTMLElement>('.demo-panel__perf');
@@ -203,6 +228,25 @@ export class DemoPanel {
 
   replay(): void {
     this.ink.replay();
+  }
+
+  private async runScrollTest(): Promise<void> {
+    if (this.ink.isAnimating) return;
+    await this.ink.toggle();
+    const startY = window.scrollY;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const delta = startY + 360 <= maxScroll ? 360 : -Math.min(360, startY);
+    if (delta === 0) return;
+
+    const t0 = performance.now();
+    const durationMs = 900;
+    const step = (now: number) => {
+      if (!this.ink.isAnimating) return;
+      const p = Math.min(1, (now - t0) / durationMs);
+      window.scrollTo({ top: startY + delta * p, behavior: 'instant' });
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   selectPreset(key: PresetName): void {
@@ -269,11 +313,15 @@ export class DemoPanel {
 
   private reset(): void {
     this.selectPreset('ink');
-    inkParams.captureMode = 'viewport';
+    inkParams.captureMode = 'full';
 
-    const modeBtns = this.el.querySelectorAll<HTMLButtonElement>('.demo-panel__pill-btn');
-    modeBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.mode === 'viewport'));
-    this.ink.setCaptureMode('viewport');
+    const modeBtns = this.el.querySelectorAll<HTMLButtonElement>('[data-mode]');
+    modeBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.mode === 'full'));
+    this.ink.setCaptureMode('full');
+
+    const scrollBtns = this.el.querySelectorAll<HTMLButtonElement>('[data-scroll]');
+    scrollBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.scroll === 'follow'));
+    this.ink.setScrollBehavior('follow');
 
     const slowmo = this.el.querySelector<HTMLInputElement>('[data-slowmo]');
     if (slowmo) slowmo.checked = false;

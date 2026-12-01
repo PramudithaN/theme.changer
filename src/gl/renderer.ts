@@ -1,4 +1,4 @@
-import type { Snapshot } from '../capture/capture';
+import { documentSize, SCROLL_TOLERANCE_PX, type Snapshot } from '../capture/capture';
 import type { Theme } from '../ui/theme';
 import { createProgram, type Program } from './program';
 import { createNoiseTexture } from './noiseTexture';
@@ -14,6 +14,10 @@ interface ThemeTexture {
   isViewport: boolean;
   scrollX: number;
   scrollY: number;
+  originX: number;
+  originY: number;
+  captureWidth: number;
+  captureHeight: number;
   captureMs: number;
 }
 
@@ -172,6 +176,10 @@ export class InkRenderer {
         isViewport: false,
         scrollX: 0,
         scrollY: 0,
+        originX: 0,
+        originY: 0,
+        captureWidth: 0,
+        captureHeight: 0,
         captureMs: 0,
       };
       this.textures.set(snapshot.theme, entry);
@@ -185,6 +193,10 @@ export class InkRenderer {
     entry.isViewport = snapshot.isViewport;
     entry.scrollX = snapshot.scrollX;
     entry.scrollY = snapshot.scrollY;
+    entry.originX = snapshot.originX;
+    entry.originY = snapshot.originY;
+    entry.captureWidth = snapshot.captureWidth;
+    entry.captureHeight = snapshot.captureHeight;
     entry.captureMs = snapshot.ms;
   }
 
@@ -197,16 +209,36 @@ export class InkRenderer {
     this.textures.clear();
   }
 
-  /** True when a snapshot for `theme` exists and is valid for the current viewport. */
+  /** True when `source` covers the viewport at `(scrollX, scrollY)` without edge clamping. */
+  isWithinBounds(source: InkSource, scrollX = window.scrollX, scrollY = window.scrollY): boolean {
+    if (this.lost) return false;
+    if (source === 'composite') {
+      const c = this.composites[this.activeComposite];
+      if (!c) return false;
+      return Math.abs(scrollX - c.scrollX) < 0.5 && Math.abs(scrollY - c.scrollY) < 0.5;
+    }
+    const t = this.textures.get(source);
+    if (!t || !t.texture) return false;
+    const { width, height } = documentSize();
+    return (
+      scrollX >= t.originX - 0.5 &&
+      scrollX + width <= t.originX + t.captureWidth + 0.5 &&
+      scrollY >= t.originY - 0.5 &&
+      scrollY + height <= t.originY + t.captureHeight + 0.5
+    );
+  }
+
+  /** True when a snapshot for `theme` exists and is valid for the current viewport and scroll. */
   hasValid(theme: Theme, key: string): boolean {
     const t = this.textures.get(theme);
     if (this.lost || !t || !t.texture) return false;
-    if (t.key === key) return true;
-    // Valid if viewport dimensions match and scroll position is within 30px
-    if (t.width === this.canvas.width && t.height === this.canvas.height && Math.abs(window.scrollY - t.scrollY) < 30) {
-      return true;
-    }
-    return false;
+    if (t.key !== key) return false;
+    if (!this.isWithinBounds(theme)) return false;
+    if (!t.isViewport) return true;
+    return (
+      Math.abs(window.scrollX - t.scrollX) <= SCROLL_TOLERANCE_PX &&
+      Math.abs(window.scrollY - t.scrollY) <= SCROLL_TOLERANCE_PX
+    );
   }
 
   /**
@@ -277,8 +309,8 @@ export class InkRenderer {
         width: c.width,
         height: c.height,
         ratio: 1,
-        offsetX: 0,
-        offsetY: 0,
+        offsetX: Math.round((window.scrollX - c.scrollX) * this.canvasScale),
+        offsetY: Math.round((window.scrollY - c.scrollY) * this.canvasScale),
         flipY: true,
       };
     }
@@ -290,8 +322,8 @@ export class InkRenderer {
       width: t.width,
       height: t.height,
       ratio: t.scale / this.canvasScale,
-      offsetX: 0,
-      offsetY: 0,
+      offsetX: Math.round((window.scrollX - t.originX) * t.scale),
+      offsetY: Math.round((window.scrollY - t.originY) * t.scale),
       flipY: false,
     };
   }

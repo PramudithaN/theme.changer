@@ -1,4 +1,19 @@
+import { inkParams } from '../gl/params';
 import type { Theme } from '../ui/theme';
+
+/**
+ * Extra CSS pixels captured around each edge of the viewport so small scrolls
+ * before or during a transition can be tracked via texture offsets without re-capturing.
+ */
+export const SCROLL_PADDING_PX = 160;
+
+/**
+ * Maximum scroll delta (CSS px) within which a cached pre-captured snapshot is still
+ * considered valid without triggering an immediate re-capture. Tied to
+ * {@link SCROLL_PADDING_PX} so any accepted snapshot has enough padded pixels to align
+ * with the live viewport.
+ */
+export const SCROLL_TOLERANCE_PX = SCROLL_PADDING_PX;
 
 /**
  * Snapshots of the page in a given theme.
@@ -7,8 +22,9 @@ import type { Theme } from '../ui/theme';
  * We capture the document so a snapshot stays valid while scrolling.
  *
  * In 'viewport' mode:
- * We capture only the visible viewport, achieving 5x-10x faster capture time,
- * lower memory footprint, and crystal-clear sharpness without hitting GPU texture limits.
+ * We capture the visible viewport plus {@link SCROLL_PADDING_PX} of padding on each side,
+ * achieving fast capture time, low memory footprint, and crystal-clear sharpness while
+ * supporting scroll-aware overlay alignment.
  */
 
 export interface Snapshot {
@@ -20,8 +36,15 @@ export interface Snapshot {
   key: string;
   ms: number;
   isViewport: boolean;
+  /** Page scroll (CSS px) at the moment capture started. */
   scrollX: number;
   scrollY: number;
+  /** Top-left document CSS coordinate of the captured region. */
+  originX: number;
+  originY: number;
+  /** Width and height (CSS px) of the captured region. */
+  captureWidth: number;
+  captureHeight: number;
 }
 
 const BACKGROUND: Record<Theme, string> = {
@@ -52,11 +75,11 @@ export function documentSize(): { width: number; height: number } {
 }
 
 /**
- * Identifies the layout a snapshot depends on.
+ * Identifies the layout a snapshot depends on (viewport dimensions and render scale).
  */
 export function layoutKey(scale: number): string {
   const { width, height } = documentSize();
-  return `${width}x${height}@${scale}@${Math.round(window.scrollY)}`;
+  return `${width}x${height}@${scale}`;
 }
 
 export async function capturePage(theme: Theme, scale: number, maxTextureSize: number): Promise<Snapshot> {
@@ -68,8 +91,19 @@ export async function capturePage(theme: Theme, scale: number, maxTextureSize: n
   const currentScrollX = window.scrollX;
   const currentScrollY = window.scrollY;
 
+  const isFull = inkParams.captureMode === 'full';
+  const docWidth = Math.max(width, document.documentElement.scrollWidth);
+  const docHeight = Math.max(height, document.documentElement.scrollHeight);
+
+  const originX = isFull ? 0 : Math.max(0, currentScrollX - SCROLL_PADDING_PX);
+  const originY = isFull ? 0 : Math.max(0, currentScrollY - SCROLL_PADDING_PX);
+  const right = isFull ? docWidth : Math.min(docWidth, currentScrollX + width + SCROLL_PADDING_PX);
+  const bottom = isFull ? docHeight : Math.min(docHeight, currentScrollY + height + SCROLL_PADDING_PX);
+  const captureWidth = Math.max(width, right - originX);
+  const captureHeight = Math.max(height, bottom - originY);
+
   // Never exceed what the GPU can hold; the shader handles scale != canvas DPR.
-  const safeScale = Math.min(scale, maxTextureSize / width, maxTextureSize / height);
+  const safeScale = Math.min(scale, maxTextureSize / captureWidth, maxTextureSize / captureHeight);
 
   // Lazy-loaded: html2canvas is ~200 KB and only needed after first paint.
   const { default: html2canvas } = await import('html2canvas');
@@ -77,10 +111,10 @@ export async function capturePage(theme: Theme, scale: number, maxTextureSize: n
   const canvas = await html2canvas(document.body, {
     scale: safeScale,
     backgroundColor: getComputedBg() ?? BACKGROUND[theme],
-    x: currentScrollX,
-    y: currentScrollY,
-    width,
-    height,
+    x: originX,
+    y: originY,
+    width: captureWidth,
+    height: captureHeight,
     scrollX: currentScrollX,
     scrollY: currentScrollY,
     windowWidth: width,
@@ -108,8 +142,12 @@ export async function capturePage(theme: Theme, scale: number, maxTextureSize: n
     scale: safeScale,
     key,
     ms: durationMs,
-    isViewport: true,
+    isViewport: !isFull,
     scrollX: currentScrollX,
     scrollY: currentScrollY,
+    originX,
+    originY,
+    captureWidth,
+    captureHeight,
   };
 }

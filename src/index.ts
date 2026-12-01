@@ -1,6 +1,7 @@
+import { SCROLL_PADDING_PX, SCROLL_TOLERANCE_PX } from './capture/capture';
 import { applyPreset, inkParams, PRESET_CONFIGS, type CaptureMode, type InkParams, type PresetName } from './gl/params';
 import { InkRenderer, type InkFrame, type InkSource } from './gl/renderer';
-import { InkTransition, type ClickRecord, type InkTransitionOptions, type Point } from './ui/inkTransition';
+import { InkTransition, type ClickRecord, type InkTransitionOptions, type Point, type ScrollBehavior } from './ui/inkTransition';
 import { applyTheme, getTheme, otherTheme, type Theme } from './ui/theme';
 
 export interface CreateInkTransitionOptions {
@@ -10,7 +11,7 @@ export interface CreateInkTransitionOptions {
   webgl?: boolean;
   /** Transition preset to apply. Default: 'ink' */
   preset?: PresetName;
-  /** Capture mode strategy: 'viewport' (fast, recommended) or 'full'. Default: 'viewport' */
+  /** Capture mode strategy: 'full' (full-document, default) or 'viewport' (fast, padded). Default: 'full' */
   captureMode?: CaptureMode;
   /**
    * Whether to capture snapshot on demand when toggle() is called (true)
@@ -18,6 +19,11 @@ export interface CreateInkTransitionOptions {
    * Default: true
    */
   captureOnToggle?: boolean;
+  /**
+   * How to handle page scrolling during a running transition:
+   * `'follow'` (default), `'lock'`, or `'finish'`.
+   */
+  scrollBehavior?: ScrollBehavior;
   /**
    * Callback fired immediately when theme toggles, allowing frameworks
    * (React, Vue, Svelte) to synchronize their state and re-render.
@@ -62,6 +68,7 @@ export function createInkTransition(options: CreateInkTransitionOptions = {}): I
   return new InkTransition(canvas, toggle, {
     webgl: options.webgl,
     captureOnToggle: options.captureOnToggle,
+    scrollBehavior: options.scrollBehavior,
     onToggle: options.onToggle,
   });
 }
@@ -75,6 +82,8 @@ export {
   applyTheme,
   getTheme,
   otherTheme,
+  SCROLL_PADDING_PX,
+  SCROLL_TOLERANCE_PX,
 };
 
 export type {
@@ -84,6 +93,7 @@ export type {
   InkFrame,
   InkSource,
   InkTransitionOptions,
+  ScrollBehavior,
   ClickRecord,
   Point,
   Theme,
